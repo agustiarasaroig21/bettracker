@@ -1,0 +1,74 @@
+/**
+ * @fileoverview Firestore Security Rules for BetTracker application.
+ *
+ * Core Philosophy:
+ * This ruleset enforces a strict user-ownership model, where users can only
+ * access their own data, with the potential for admin override in the future.
+ *
+ * Data Structure:
+ * - /users/{userId}: Stores user profile information.
+ * - /users/{userId}/bets/{betId}: Stores bets placed by a specific user.
+ *
+ * Key Security Decisions:
+ * - Users can only read and write their own user document.
+ * - Users can only read and write bets under their own user document.
+ * - No public listing of users or bets is allowed.
+ *
+ * Denormalization for Authorization:
+ * - Bet documents contain a `userId` field that must match the parent `userId`
+ *   in the path. This allows bet access rules to be enforced without additional
+ *   `get()` calls.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * @description Controls access to user profile documents.
+     * @path /users/{userId}
+     * @allow (create) - User with uid 'user123' can create their own profile if request.auth.uid == 'user123'.
+     * @allow (get) - User with uid 'user123' can read their own profile.
+     * @allow (update) - User with uid 'user123' can update their own profile.
+     * @allow (delete) - User with uid 'user123' can delete their own profile.
+     * @deny (create) - User with uid 'user456' cannot create a profile for 'user123'.
+     * @deny (get) - User with uid 'user456' cannot read the profile of 'user123'.
+     * @principle Enforces user-ownership; users can only access their own profile data.
+     */
+    match /users/{userId} {
+      function isOwner(userId) {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) && request.resource.data.uid == userId;
+      allow update: if isOwner(userId) && request.resource.data.uid == resource.data.uid;
+      allow delete: if isOwner(userId) && resource != null;
+    }
+
+    /**
+     * @description Controls access to bet documents for a specific user.
+     * @path /users/{userId}/bets/{betId}
+     * @allow (create) - User with uid 'user123' can create a bet under their profile if request.resource.data.userId == 'user123'.
+     * @allow (get) - User with uid 'user123' can read a bet under their profile.
+     * @allow (update) - User with uid 'user123' can update a bet under their profile.
+     * @allow (delete) - User with uid 'user123' can delete a bet under their profile.
+     * @deny (create) - User with uid 'user456' cannot create a bet for 'user123'.
+     * @deny (get) - User with uid 'user456' cannot read the bets of 'user123'.
+     * @principle Enforces path-based ownership for bets; only the user can manage their bets.
+     */
+    match /users/{userId}/bets/{betId} {
+      function isOwner(userId) {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) && request.resource.data.userId == userId && request.resource.data.id == betId;
+      allow update: if isOwner(userId) && resource != null && request.resource.data.userId == resource.data.userId;
+      allow delete: if isOwner(userId) && resource != null;
+    }
+  }
+}

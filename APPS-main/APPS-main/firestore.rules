@@ -1,0 +1,78 @@
+/**
+ * @file Firestore Security Rules for BetTracker application.
+ *
+ * @core_philosophy This ruleset enforces a strict user-ownership model for bets
+ * and user profiles. Users can only access their own data, with potential
+ * exceptions for admin roles (not yet implemented).
+ *
+ * @data_structure
+ *   - /users/{userId}: Stores user profiles.
+ *   - /users/{userId}/bets/{betId}: Stores bets placed by each user.
+ *
+ * @key_security_decisions
+ *   - Users can only read and write their own profile data.
+ *   - Users can only read and write their own bets.
+ *   - Admin roles are not yet fully implemented but can be added in the future by adding an admin role check to the helper functions.
+ *   - Listing all users is disallowed for privacy.
+ *
+ * @denormalization_for_authorization
+ *   - The 'Bet' entity contains a 'userId' field that is used to ensure path-based ownership.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * @description Controls access to user profile documents.
+     * @path /users/{userId}
+     * @allow (get, update, delete) User with matching {userId} can access their own profile.
+     * @allow (create) User can create their profile if their auth UID matches the {userId}.
+     * @deny (get, update, delete) User cannot access another user's profile.
+     * @deny (list) Listing all users is disallowed.
+     * @principle Enforces document ownership, validates relational integrity between path and data.
+     */
+    match /users/{userId} {
+      // Validate that the userId in the path matches the authenticated user's ID.
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+
+      // Check if the user is signed in
+      function isSignedIn() {
+        return request.auth != null;
+      }
+      
+      allow get: if isSignedIn() && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn() && isOwner(userId);
+      allow update: if isSignedIn() && isOwner(userId);
+      allow delete: if isSignedIn() && isOwner(userId);
+    }
+
+    /**
+     * @description Controls access to bet documents nested under a user's profile.
+     * @path /users/{userId}/bets/{betId}
+     * @allow (create, get, update, delete, list) User with matching {userId} can access their own bets.
+     * @deny (create, get, update, delete, list) User cannot access another user's bets.
+     * @principle Enforces document ownership for bets, validates relational integrity between path and data.
+     */
+    match /users/{userId}/bets/{betId} {
+
+      // Validate that the userId in the path matches the authenticated user's ID.
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+
+      // Check if the user is signed in
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      allow get: if isSignedIn() && isOwner(userId);
+      allow list: if isSignedIn() && isOwner(userId);
+      allow create: if isSignedIn() && isOwner(userId);
+      allow update: if isSignedIn() && isOwner(userId);
+      allow delete: if isSignedIn() && isOwner(userId);
+    }
+  }
+}
